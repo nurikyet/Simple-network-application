@@ -24,11 +24,15 @@ class NetworkApp:
                 pass
         return ctx
 
-    def make_client_ssl_context(self, insecure=False):
+    def make_client_ssl_context(self, ca_certs=None, insecure=False):
         ctx = ssl.create_default_context()
+        
         if insecure:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
+        elif ca_certs:
+            ctx.load_verify_locations(cafile=ca_certs)
+            
         return ctx
 
     def run_tcp_server(self, tls=False, certfile=None, keyfile=None):
@@ -87,7 +91,6 @@ class NetworkApp:
                     while len(length_data) < 4:
                         try:
                             chunk = client_socket.recv(4 - len(length_data))
-                            print(f"Получен chunk длины: {len(chunk)} байт от {client_address}")
                             if not chunk:
                                 print(f"Клиент {client_address} закрыл соединение при чтении длины")
                                 return
@@ -97,12 +100,9 @@ class NetworkApp:
                             return
 
                     message_length = int.from_bytes(length_data, byteorder='big')
-                    print(f"Получена длина сообщения от {client_address}: {message_length} байт")
-
 
                     if message_length > 100 * 1024 * 1024:
                         print(f"Слишком большое сообщение от {client_address}: {message_length} байт")
-
                         error_response = "Ошибка: слишком большое сообщение"
                         error_data = error_response.encode('utf-8')
                         try:
@@ -112,13 +112,11 @@ class NetworkApp:
                             pass
                         return
 
-
                     received_data = b''
                     while len(received_data) < message_length:
                         try:
                             chunk = client_socket.recv(min(self.buffer_size,
                                                          message_length - len(received_data)))
-                            print(f"Получен chunk данных: {len(chunk)} байт от {client_address}")
                             if not chunk:
                                 print(f"Клиент {client_address} оборвал соединение при чтении данных")
                                 return
@@ -127,10 +125,8 @@ class NetworkApp:
                             print(f"Таймаут при чтении данных от {client_address}")
                             return
 
-
                     if not received_data:
                         print(f"Получено пустое сообщение от {client_address}")
-
                         error_response = "Ошибка: пустое сообщение"
                         error_data = error_response.encode('utf-8')
                         try:
@@ -145,7 +141,6 @@ class NetworkApp:
                         print(f"Получено от {client_address}: {len(message)} байт")
                     except UnicodeDecodeError as e:
                         print(f"Ошибка декодирования сообщения от {client_address}: {e}")
-
                         error_response = "Ошибка: некорректная кодировка сообщения"
                         error_data = error_response.encode('utf-8')
                         try:
@@ -155,15 +150,11 @@ class NetworkApp:
                             pass
                         continue
 
-
                     response = f"Эхо: {message}"
                     response_data = response.encode('utf-8')
-                    print(f"Подготовка ответа для {client_address}: {len(response_data)} байт")
-
 
                     try:
                         client_socket.sendall(len(response_data).to_bytes(4, byteorder='big'))
-                        print(f"Отправлена длина ответа для {client_address}: {len(response_data)} байт")
                         client_socket.sendall(response_data)
                         print(f"Отправлен ответ для {client_address}: {response}")
 
@@ -173,7 +164,6 @@ class NetworkApp:
                         return
                     except Exception as e:
                         print(f"Ошибка при отправке ответа клиенту {client_address}: {e}")
-
                         error_response = "Ошибка сервера при отправке ответа"
                         error_data = error_response.encode('utf-8')
                         try:
@@ -190,7 +180,7 @@ class NetworkApp:
         except Exception as e:
             print(f"Ошибка при работе с клиентом {client_address}: {e}")
 
-    def run_tcp_client(self, tls=False, insecure=False):
+    def run_tcp_client(self, tls=False, ca_certs=None, insecure=False):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_socket:
                 client_socket.settimeout(30.0)
@@ -198,7 +188,7 @@ class NetworkApp:
 
                 ctx = None
                 if tls:
-                    ctx = self.make_client_ssl_context(insecure=insecure)
+                    ctx = self.make_client_ssl_context(ca_certs=ca_certs, insecure=insecure)
                     try:
                         client_socket = ctx.wrap_socket(client_socket, server_hostname=self.host if not insecure else None)
                         print(f"TLS: установлено защищённое соединение с {self.host}:{self.port}")
@@ -216,12 +206,8 @@ class NetworkApp:
                             continue
 
                         message_data = message.encode('utf-8')
-
-
                         client_socket.sendall(len(message_data).to_bytes(4, byteorder='big'))
-
                         client_socket.sendall(message_data)
-
 
                         length_data = b''
                         while len(length_data) < 4:
@@ -234,7 +220,6 @@ class NetworkApp:
                             break
 
                         response_length = int.from_bytes(length_data, byteorder='big')
-
 
                         received_data = b''
                         while len(received_data) < response_length:
@@ -272,13 +257,11 @@ class NetworkApp:
                         data, client_address = server_socket.recvfrom(self.buffer_size)
                         print(f"Получены данные от {client_address}: {len(data)} байт")
 
-
                         if not data:
                             print(f"Получено пустое сообщение от {client_address}")
                             error_response = "Ошибка: пустое сообщение"
                             server_socket.sendto(error_response.encode('utf-8'), client_address)
                             continue
-
 
                         try:
                             message = data.decode('utf-8')
@@ -292,14 +275,12 @@ class NetworkApp:
                         response = f"Эхо: {message}"
                         print(f"Отправка ответа клиенту {client_address}: {response}")
                         server_socket.sendto(response.encode('utf-8'), client_address)
-                        print(f"Ответ отправлен клиенту {client_address}")
 
                     except KeyboardInterrupt:
                         print("\nЗавершение работы сервера...")
                         break
                     except Exception as e:
                         print(f"Ошибка при обработке UDP сообщения: {e}")
-
                         try:
                             error_response = "Ошибка сервера при обработке сообщения"
                             server_socket.sendto(error_response.encode('utf-8'), client_address)
@@ -355,7 +336,9 @@ def main():
     parser.add_argument('--tls', action='store_true', help='Включить TLS поверх TCP')
     parser.add_argument('--cert', help='Файл сертификата сервера (для --mode tcp-server --tls)')
     parser.add_argument('--key', help='Файл закрытого ключа сервера (для --mode tcp-server --tls)')
-    parser.add_argument('--insecure', action='store_true', help='(client) не проверять сертификат сервера (для самоподписанных)')
+    parser.add_argument('--ca-certs', help='Файл с доверенными CA сертификатами для проверки сервера')
+    parser.add_argument('--insecure', action='store_true', 
+                       help='Отключить проверку сертификата сервера (НЕБЕЗОПАСНО)')
 
     args = parser.parse_args()
 
@@ -366,7 +349,7 @@ def main():
     if args.mode == 'tcp-server':
         app.run_tcp_server(tls=args.tls, certfile=args.cert, keyfile=args.key)
     elif args.mode == 'tcp-client':
-        app.run_tcp_client(tls=args.tls, insecure=args.insecure)
+        app.run_tcp_client(tls=args.tls, ca_certs=args.ca_certs, insecure=args.insecure)
     elif args.mode == 'udp-server':
         app.run_udp_server()
     elif args.mode == 'udp-client':

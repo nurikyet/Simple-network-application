@@ -1,114 +1,62 @@
 # Сетевое приложение TCP/UDP с поддержкой TLS и логированием сессионных ключей
 
-Этот проект реализует сетевое приложение, работающее в четырёх режимах:
+## Возможности
 
-* **TCP-сервер**
-* **TCP-клиент**
-* **UDP-сервер**
-* **UDP-клиент**
+* **TCP-сервер** с поддержкой TLS
+* **TCP-клиент** с проверкой сертификатов
+* **UDP-сервер** (без TLS)
+* **UDP-клиент** (без TLS)
 
-Формат TCP-протокола:
-**4 байта длины (big endian) + полезные данные**.
+## Генерация сертификатов
 
----
-
-# Требования
-
-* Python **3.8+** (важно для поддержки `SSLKEYLOGFILE`)
-* OpenSSL установлен в системе (для генерации сертификатов)
-* Wireshark (для расшифровки TLS)
-* tcpdump / dumpcap (для записи pcap-трассы)
-
----
-
-# Генерация сертификата и ключа для TLS-сервера
-
-Запустите в терминале:
-
+### Простой самоподписанный сертификат (для тестирования):
 ```bash
 openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 365 -nodes -subj "/CN=localhost"
 ```
 
-После выполнения появятся файлы:
+### Создание корневого CA и серверного сертификата (рекомендуется):
+```bash
+# Генерация корневого CA
+openssl req -x509 -newkey rsa:2048 -keyout ca_key.pem -out ca_cert.pem -days 365 -nodes -subj "/CN=MyRootCA"
 
-* **cert.pem** — сертификат
-* **key.pem** — приватный ключ
+# Генерация запроса на сертификат для сервера
+openssl req -new -newkey rsa:2048 -keyout server_key.pem -out server_request.pem -nodes -subj "/CN=localhost"
 
----
+# Подписание серверного сертификата CA
+openssl x509 -req -in server_request.pem -CA ca_cert.pem -CAkey ca_key.pem -CAcreateserial -out server_cert.pem -days 365
+```
 
-# Включение логирования сессионных ключей (SSLKEYLOGFILE)
-
-Чтобы Wireshark мог расшифровать запись TLS, необходимо включить экспорт ключей.
+## Логирование сессионных ключей
 
 ```bash
 export SSLKEYLOGFILE="$PWD/sslkeys.log"
 ```
-Файл `sslkeys.log` появится автоматически после установления TLS-соединения.
 
----
+## Использование
 
-# Запуск
-
-Основной файл: **network_app_tls.py**
-
-## Общие параметры
-
-```
---mode {tcp-server,tcp-client,udp-server,udp-client}
---host <адрес>
---port <порт>
-```
-
-### Параметры TLS:
-
-```
---tls               включить TLS поверх TCP
---cert cert.pem     сертификат сервера
---key key.pem       приватный ключ сервера
---insecure          (клиент) не проверять сертификат сервера
-```
-
----
-
-# Запуск TLS TCP сервера
-
+### Запуск TLS TCP сервера:
 ```bash
-python3 network_app_tls.py \
-    --mode tcp-server \
-    --host 127.0.0.1 \
-    --port 8888 \
-    --tls \
-    --cert cert.pem \
-    --key key.pem
+python3 network_app_tls.py --mode tcp-server --tls --cert server_cert.pem --key server_key.pem
 ```
 
----
-
-# Запуск TLS TCP клиента
-
+### Запуск TLS TCP клиента с проверкой сертификата:
 ```bash
-python3 network_app_tls.py \
-    --mode tcp-client \
-    --host 127.0.0.1 \
-    --port 8888 \
-    --tls \
-    --insecure
+python3 network_app_tls.py --mode tcp-client --tls --ca-certs ca_cert.pem
 ```
 
-`--insecure` нужен при использовании самоподписанных сертификатов.
+### Запуск TLS TCP клиента без проверки (НЕБЕЗОПАСНО):
+```bash
+python3 network_app_tls.py --mode tcp-client --tls --insecure
+```
 
----
-
-# Запуск UDP сервер/клиента (без TLS, задание №2)
-
-UDP сервер:
-
+### UDP сервер/клиент:
 ```bash
 python3 network_app_tls.py --mode udp-server --port 9999
+python3 network_app_tls.py --mode udp-client --port 9999
 ```
 
-UDP клиент:
+## Расшифровка трафика в Wireshark
 
-```bash
-python3 network_app_tls.py --mode udp-client --port 9999
+В Wireshark укажите путь к файлу `sslkeys.log` в настройках:
+`Preferences → Protocols → TLS → (Pre)-Master-Secret log filename`
 ```
